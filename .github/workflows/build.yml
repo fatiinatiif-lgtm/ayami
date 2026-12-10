@@ -67,9 +67,15 @@ jobs:
           flutter pub get
           dart run flutter_launcher_icons
 
-      - name: Build release APK
+      - name: Build release APK (retries if the network is rate-limited)
         working-directory: app
-        run: flutter build apk --release
+        run: |
+          for i in 1 2 3 4; do
+            flutter build apk --release && exit 0
+            echo "Build attempt $i failed, waiting before retry..."
+            sleep $((i * 45))
+          done
+          exit 1
 
       - uses: actions/upload-artifact@v4
         with:
