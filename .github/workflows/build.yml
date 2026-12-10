@@ -1,0 +1,77 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Unzip code
+        run: |
+          mkdir -p src
+          for f in *.zip; do unzip -o "$f" -d src; done
+          P=$(find src -name pubspec.yaml | head -1)
+          D=$(dirname "$P")
+          if [ "$D" != "src" ]; then cp -r "$D"/. src/; fi
+          ls -R src | head -50
+
+      - name: Create Flutter project
+        run: flutter create --org com.yawmiyat --project-name yawmiyati --platforms android app
+
+      - name: Copy code
+        run: |
+          rm -rf app/lib
+          cp -r src/lib app/lib
+          cp src/pubspec.yaml app/pubspec.yaml
+          if [ -d src/assets ]; then cp -r src/assets app/assets; fi
+
+      - name: Download fonts (Tajawal and Amiri)
+        run: |
+          mkdir -p app/assets/fonts
+          B=https://github.com/google/fonts/raw/main/ofl
+          for f in tajawal/Tajawal-Regular tajawal/Tajawal-Medium tajawal/Tajawal-Bold amiri/Amiri-Regular amiri/Amiri-Bold; do
+            curl -fsSL --retry 3 -o "app/assets/fonts/$(basename $f).ttf" "$B/$f.ttf" || echo "failed: $f"
+          done
+          ls -la app/assets/fonts
+          for n in Tajawal-Regular Tajawal-Medium Tajawal-Bold Amiri-Regular Amiri-Bold; do
+            if [ ! -s "app/assets/fonts/$n.ttf" ]; then
+              echo "font $n missing - building with default font"
+              sed -i '/^  fonts:/,$d' app/pubspec.yaml
+              break
+            fi
+          done
+
+      - name: Set app name and compileSdk
+        run: |
+          sed -i 's/android:label="[^"]*"/android:label="حديث أيامي"/' app/android/app/src/main/AndroidManifest.xml
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/; s/compileSdkVersion flutter.compileSdkVersion/compileSdkVersion 36/' app/android/app/build.gradle*
+
+      - name: Generate launcher icon
+        working-directory: app
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Build release APK
+        working-directory: app
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hadith-ayyami-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
