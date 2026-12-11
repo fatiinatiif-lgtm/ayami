@@ -102,30 +102,28 @@ jobs:
           cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
           def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
 
-          // Put the mirror first in the list and redirect any Maven Central repo to it
-          def useMirror = { repos ->
-            def r = repos.maven { url = java.net.URI.create(mirrorUrl) }
-            repos.remove(r)
-            repos.add(0, r)
+          // Only redirect existing Maven Central repos; never add new repositories
+          def redirect = { repos ->
             repos.all { repo ->
-              if (repo instanceof MavenArtifactRepository
-                  && repo.url.toString().contains("repo.maven.apache.org")) {
-                repo.url = java.net.URI.create(mirrorUrl)
+              if (repo instanceof MavenArtifactRepository) {
+                def u = repo.url.toString()
+                if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {
+                  repo.url = java.net.URI.create(mirrorUrl)
+                }
               }
             }
           }
 
           beforeSettings { settings ->
-            useMirror(settings.pluginManagement.repositories)
+            redirect(settings.pluginManagement.repositories)
+            redirect(settings.dependencyResolutionManagement.repositories)
           }
 
           allprojects {
             buildscript {
-              useMirror(repositories)
+              redirect(repositories)
             }
-            repositories {
-              useMirror(delegate)
-            }
+            redirect(repositories)
           }
           EOF
           cat ~/.gradle/init.d/mirror.gradle
