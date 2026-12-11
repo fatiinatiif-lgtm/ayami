@@ -128,6 +128,12 @@ jobs:
           EOF
           cat ~/.gradle/init.d/mirror.gradle
 
+      - name: Disable lint on release build (lint crashes on a plugin detector)
+        run: |
+          F=$(ls app/android/app/build.gradle.kts app/android/app/build.gradle 2>/dev/null | head -1)
+          sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }/' "$F"
+          grep -n -A5 "^android {" "$F"
+
       - name: Build release APK (retries if the network is rate-limited)
         working-directory: app
         run: |
