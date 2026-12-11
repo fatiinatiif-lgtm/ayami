@@ -21,6 +21,16 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Restore Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.run_id }}
+          restore-keys: |
+            gradle-
+
       - name: Unzip code
         run: |
           mkdir -p src
@@ -86,15 +96,58 @@ jobs:
           flutter pub get
           dart run flutter_launcher_icons
 
+      - name: Use Maven Central mirror (avoids 429 rate limit)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/mirror.gradle <<'EOF'
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          // Put the mirror first in the list and redirect any Maven Central repo to it
+          def useMirror = { repos ->
+            def r = repos.maven { url = java.net.URI.create(mirrorUrl) }
+            repos.remove(r)
+            repos.add(0, r)
+            repos.all { repo ->
+              if (repo instanceof MavenArtifactRepository
+                  && repo.url.toString().contains("repo.maven.apache.org")) {
+                repo.url = java.net.URI.create(mirrorUrl)
+              }
+            }
+          }
+
+          beforeSettings { settings ->
+            useMirror(settings.pluginManagement.repositories)
+          }
+
+          allprojects {
+            buildscript {
+              useMirror(repositories)
+            }
+            repositories {
+              useMirror(delegate)
+            }
+          }
+          EOF
+          cat ~/.gradle/init.d/mirror.gradle
+
       - name: Build release APK (retries if the network is rate-limited)
         working-directory: app
         run: |
           for i in 1 2 3 4; do
             flutter build apk --release && exit 0
             echo "Build attempt $i failed, waiting before retry..."
-            sleep $((i * 45))
+            sleep $((i * 90))
           done
           exit 1
+
+      - name: Save Gradle cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.run_id }}
 
       - uses: actions/upload-artifact@v4
         with:
